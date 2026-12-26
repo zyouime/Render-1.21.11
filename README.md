@@ -6,7 +6,7 @@ Client-side rendering of rounded rectangles, borders, textures, MSDF fonts and i
 
 Use JDK 25, Fabric Loader 0.20.1 and Fabric API 0.170.0+26.3. Run `./gradlew build` (`gradlew.bat build` on Windows). The mod JAR is in `build/libs`. The test mod is excluded from the release.
 
-`./gradlew runSmoke` launches a separate Vulkan client, tests GUI layering and clipping, creates a flat world under `build/smoke/saves` and checks occlusion against entities. It also renders panels in front of and behind water and stained glass, reverses submission order, and exercises the classic fallback. See `build/smoke/mre-oit-0.png` through `mre-oit-3.png`. The client exits automatically. Inspect `build/smoke/mre-vulkan.png` and `build/smoke/mre-world.png` for the captured frames.
+`./gradlew runSmoke` launches a separate Vulkan client, tests GUI layering and clipping, creates a flat world under `build/smoke/saves` and checks occlusion against entities. It also renders panels in front of and behind water and stained glass, reverses submission order, places a panel on each side of the same surface, and exercises the classic fallback. See `build/smoke/mre-oit-0.png` through `mre-oit-4.png`. The client exits automatically. Inspect `build/smoke/mre-vulkan.png` and `build/smoke/mre-world.png` for the captured frames.
 
 ## World rendering
 

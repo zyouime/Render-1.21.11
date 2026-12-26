@@ -44,7 +44,7 @@ public final class VulkanSmokeTest implements ClientModInitializer {
     private int phase;
     private int phaseFrames;
     private boolean pending;
-    private final int[][] samples = new int[4][3];
+    private final int[][] samples = new int[5][3];
 
     @Override
     public void onInitializeClient() {
@@ -131,7 +131,7 @@ public final class VulkanSmokeTest implements ClientModInitializer {
                     }
                 });
             }
-            if (phase == 5) client.options.improvedTransparency().set(false);
+            if (phase == 6) client.options.improvedTransparency().set(false);
             if (frames < 10 || captured) return;
             captured = true;
             var info = RenderSystem.getDevice().getDeviceInfo();
@@ -225,7 +225,7 @@ public final class VulkanSmokeTest implements ClientModInitializer {
 
     private void transparentScene(MreRender.World world) {
         float near = phase == 4 ? 6.5f : 2;
-        float far = phase == 4 ? 7.5f : 3;
+        float far = phase == 4 || phase == 5 ? 7.5f : 3;
         for (int i = 0; i < 2; i++) {
             boolean first = (i == 0) != (phase == 3);
             Builder.rectangle().size(new SizeState(620, 84)).radius(new QuadRadiusState(10))
@@ -246,8 +246,8 @@ public final class VulkanSmokeTest implements ClientModInitializer {
     private void checkTransparency() {
         if (pending || ++phaseFrames < (phase == 2 ? 80 : 8)) return;
         var client = Minecraft.getInstance();
-        if (phase == 5 && client.gameRenderer.useImprovedTransparency()) return;
-        if (phase < 5 && !client.gameRenderer.useImprovedTransparency()) throw new AssertionError("OIT is disabled");
+        if (phase == 6 && client.gameRenderer.useImprovedTransparency()) return;
+        if (phase < 6 && !client.gameRenderer.useImprovedTransparency()) throw new AssertionError("OIT is disabled");
         int index = phase - 2;
         pending = true;
         Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
@@ -262,7 +262,7 @@ public final class VulkanSmokeTest implements ClientModInitializer {
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-            if (index == 3) {
+            if (index == 4) {
                 verifyTransparency();
                 stopping = true;
             } else {
@@ -277,11 +277,17 @@ public final class VulkanSmokeTest implements ClientModInitializer {
         for (int i = 0; i < 3; i++) {
             if (difference(samples[0][i], samples[1][i]) > (i == 0 ? 12 : 3))
                 throw new AssertionError("OIT changed with draw order in column " + i);
+            // One panel on either side of the same vanilla surface must be
+            // distinguishable from both panels being on the same side.
+            int splitFront = difference(samples[3][i], samples[0][i]);
+            int splitBack = difference(samples[3][i], samples[2][i]);
+            if (i < 2 ? Math.min(splitFront, splitBack) < 4 : Math.max(splitFront, splitBack) > 5)
+                throw new AssertionError("Unexpected interleaved layers in column " + i);
             int change = difference(samples[0][i], samples[2][i]);
             if (i < 2 ? change < 12 : change > 4)
                 throw new AssertionError("Unexpected depth response in column " + i + ": " + change);
         }
-        for (int i : new int[]{0, 3}) {
+        for (int i : new int[]{0, 4}) {
             if ((samples[i][2] >> 8 & 255) < 100 || (samples[i][2] & 255) < 90 || (samples[i][2] >> 16) > 110)
                 throw new AssertionError("Missing blended layers in frame " + i);
         }
