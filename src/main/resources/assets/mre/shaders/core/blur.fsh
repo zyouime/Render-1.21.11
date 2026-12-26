@@ -1,42 +1,33 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
-#moj_import <mre:common.glsl>
+#include <mre:common.glsl>
 
-in vec2 FragCoord;
-in vec2 TexCoord;
-in vec4 FragColor;
+layout(location = 0) in vec2 FragCoord;
+layout(location = 1) in vec4 FragColor;
 
 uniform sampler2D Sampler0;
-
-layout(std140) uniform BlurUniforms {
-   vec4 Radius;
-   vec2 Size;
-   float Smoothness;
-   float BlurRadius;
+layout(std140) uniform MreUniforms {
+    vec4 Radius;
+    vec2 Size;
+    float Smoothness;
+    float BlurRadius;
 };
 
-out vec4 OutColor;
-
-const float DPI = 6.28318530718;
-const float STEP = DPI / 16.0;
+layout(location = 0) out vec4 OutColor;
 
 void main() {
-    vec2 multiplier = BlurRadius / textureSize(Sampler0, 0);
-    
-    vec3 average = texture(Sampler0, TexCoord).rgb;
-    for (float d = 0.0; d < DPI; d += STEP) {
-        for (float i = 0.2; i <= 1.0; i += 0.2) {
-            average += texture(Sampler0, TexCoord + vec2(cos(d), sin(d)) * multiplier * i).rgb;
+    vec2 texel = 1.0 / vec2(textureSize(Sampler0, 0));
+    vec2 uv = gl_FragCoord.xy * texel;
+    vec3 average = texture(Sampler0, uv).rgb;
+    for (int d = 0; d < 16; ++d) {
+        float angle = 6.28318530718 * float(d) / 16.0;
+        vec2 stepUV = vec2(cos(angle), sin(angle)) * texel * (BlurRadius / 5.0);
+        for (int i = 1; i <= 5; ++i) {
+            average += texture(Sampler0, uv + stepUV * float(i)).rgb;
         }
     }
-    average /= 80.0;
 
-    vec4 color = vec4(average, 1.0) * FragColor;
-    color.a *= ralpha(Size, FragCoord, Radius, Smoothness);
-
-    if (color.a == 0.0) {
-        discard;
-    }
-
-    OutColor = color;
+    OutColor = vec4(average / 81.0, ralpha(Size, FragCoord, Radius, Smoothness)) * FragColor;
+    if (OutColor.a <= 0.0) discard;
 }

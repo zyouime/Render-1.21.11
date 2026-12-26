@@ -1,78 +1,69 @@
 package me.zyouime.mre.utils;
 
-import com.mojang.blaze3d.pipeline.BlendFunction;
-import com.mojang.blaze3d.pipeline.RenderPipeline;
-import com.mojang.blaze3d.vertex.VertexFormat.DrawMode;
-
-import me.zyouime.mre.providers.ResourceProvider;
-import net.minecraft.client.gl.RenderPipelines;
-import net.minecraft.client.gl.UniformType;
-import net.minecraft.client.render.VertexFormats;
-
+import com.mojang.blaze3d.vertex.DefaultVertexFormat;
+import com.mojang.renderpearl.api.pipeline.BindGroupLayout;
+import com.mojang.renderpearl.api.pipeline.BlendFunction;
+import com.mojang.renderpearl.api.pipeline.ColorTargetState;
+import com.mojang.renderpearl.api.pipeline.CompareOp;
+import com.mojang.renderpearl.api.pipeline.DepthStencilState;
+import com.mojang.renderpearl.api.pipeline.PrimitiveTopology;
+import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+import com.mojang.renderpearl.api.pipeline.UniformType;
 import me.zyouime.mre.MREMod;
-import net.minecraft.util.Identifier;
+import me.zyouime.mre.MreRender.Depth;
+import me.zyouime.mre.providers.ResourceProvider;
+import net.minecraft.client.renderer.BindGroupLayouts;
+import net.minecraft.client.renderer.RenderPipelines;
+import net.minecraft.resources.Identifier;
+
+import java.util.EnumMap;
+import java.util.IdentityHashMap;
+import java.util.Map;
 
 public final class CRenderPipelines {
+    private static final Map<RenderPipeline, EnumMap<Depth, RenderPipeline>> VARIANTS = new IdentityHashMap<>();
+    static final String UNIFORMS = "MreUniforms";
+    private static final BindGroupLayout PARAMETERS = BindGroupLayout.builder()
+            .withUniform(UNIFORMS, UniformType.UNIFORM_BUFFER).build();
 
-    private static Identifier location(String path) {
-        return Identifier.of(MREMod.MOD_ID, path);
+    public static final RenderPipeline RECTANGLE_PIPLINE = pipeline("rectangle", false);
+    public static final RenderPipeline BORDER_PIPLINE = pipeline("border", false);
+    public static final RenderPipeline TEXTURE_PIPLINE = pipeline("texture", true);
+    public static final RenderPipeline MSDF_FONT_PIPLINE = pipeline("msdf_font", true);
+    public static final RenderPipeline BLUR_PIPLINE = pipeline("blur", true);
+
+    private CRenderPipelines() {}
+
+    public static void register() {
+        VARIANTS.values().forEach(variants -> variants.values().forEach(RenderPipelines::register));
     }
 
-    public static final RenderPipeline RECTANGLE_PIPLINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(location("pipeline/rectangle"))
-                    .withUniform("RectangleUniforms", UniformType.UNIFORM_BUFFER)
-                    .withVertexShader(ResourceProvider.getShaderIdentifier("rectangle"))
-                    .withFragmentShader(ResourceProvider.getShaderIdentifier("rectangle"))
-                    .withBlend(BlendFunction.TRANSLUCENT)
-                    .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, DrawMode.QUADS).build()
-    );
+    static RenderPipeline withDepth(RenderPipeline pipeline, Depth depth) {
+        return VARIANTS.get(pipeline).get(depth);
+    }
 
-    public static final RenderPipeline BORDER_PIPLINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(location("pipeline/border"))
-                    .withUniform("BorderUniforms", UniformType.UNIFORM_BUFFER)
-                    .withVertexShader(ResourceProvider.getShaderIdentifier("border"))
-                    .withFragmentShader(ResourceProvider.getShaderIdentifier("border"))
-                    .withBlend(BlendFunction.TRANSLUCENT)
-                    .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, DrawMode.QUADS).build()
-    );
-
-    public static final RenderPipeline TEXTURE_PIPLINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(location("pipeline/texture"))
-                    .withUniform("TextureUniforms", UniformType.UNIFORM_BUFFER)
-                    .withSampler("Sampler0")
-                    .withVertexShader(ResourceProvider.getShaderIdentifier("texture"))
-                    .withFragmentShader(ResourceProvider.getShaderIdentifier("texture"))
-                    .withBlend(BlendFunction.TRANSLUCENT)
-                    .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS).build()
-    );
-
-    public static final RenderPipeline MSDF_FONT_PIPLINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(location("pipeline/msdf_font"))
-                    .withUniform("TextUniforms", UniformType.UNIFORM_BUFFER)
-                    .withSampler("Sampler0")
-                    .withVertexShader(ResourceProvider.getShaderIdentifier("msdf_font"))
-                    .withFragmentShader(ResourceProvider.getShaderIdentifier("msdf_font"))
-                    .withBlend(BlendFunction.TRANSLUCENT)
-                    .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_TEXTURE_COLOR, DrawMode.QUADS).build()
-    );
-
-    public static final RenderPipeline BLUR_PIPLINE = RenderPipelines.register(
-            RenderPipeline.builder(RenderPipelines.TRANSFORMS_AND_PROJECTION_SNIPPET)
-                    .withLocation(location("pipeline/blur"))
-                    .withUniform("BlurUniforms", UniformType.UNIFORM_BUFFER)
-                    .withSampler("Sampler0")
-                    .withVertexShader(ResourceProvider.getShaderIdentifier("blur"))
-                    .withFragmentShader(ResourceProvider.getShaderIdentifier("blur"))
-                    .withBlend(BlendFunction.TRANSLUCENT)
-                    .withCull(false)
-                    .withVertexFormat(VertexFormats.POSITION_COLOR, DrawMode.QUADS).build()
-    );
+    private static RenderPipeline pipeline(String name, boolean sampler) {
+        RenderPipeline.Builder builder = RenderPipeline.builder()
+                .withLocation(Identifier.fromNamespaceAndPath(MREMod.MOD_ID, "pipeline/" + name))
+                .withVertexShader(ResourceProvider.getShaderIdentifier("rectangle"))
+                .withFragmentShader(ResourceProvider.getShaderIdentifier(name))
+                .withBindGroupLayout(BindGroupLayouts.PROJECTION)
+                .withBindGroupLayout(PARAMETERS)
+                .withColorTargetState(new ColorTargetState(BlendFunction.TRANSLUCENT))
+                .withCull(false)
+                .withVertexBinding(0, DefaultVertexFormat.POSITION_TEX_COLOR)
+                .withPrimitiveTopology(PrimitiveTopology.QUADS);
+        if (sampler) builder.withBindGroupLayout(BindGroupLayouts.SAMPLER0);
+        RenderPipeline overlay = builder.build();
+        EnumMap<Depth, RenderPipeline> variants = new EnumMap<>(Depth.class);
+        variants.put(Depth.IGNORE, overlay);
+        for (Depth depth : new Depth[]{Depth.TEST, Depth.WRITE}) {
+            String path = "pipeline/" + name + (depth == Depth.WRITE ? "_write" : "_test");
+            variants.put(depth, builder.withLocation(Identifier.fromNamespaceAndPath(MREMod.MOD_ID, path))
+                    .withDepthStencilState(new DepthStencilState(CompareOp.GREATER_THAN_OR_EQUAL, depth == Depth.WRITE))
+                    .build());
+        }
+        VARIANTS.put(overlay, variants);
+        return overlay;
+    }
 }

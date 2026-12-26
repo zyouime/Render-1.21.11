@@ -5,7 +5,7 @@ import me.zyouime.mre.builders.states.QuadColorState;
 import me.zyouime.mre.builders.states.QuadRadiusState;
 import me.zyouime.mre.builders.states.SizeState;
 import me.zyouime.mre.renderers.impl.BuiltTexture;
-import net.minecraft.client.texture.AbstractTexture;
+import net.minecraft.client.renderer.texture.AbstractTexture;
 
 public final class TextureBuilder extends AbstractBuilder<BuiltTexture> {
 

@@ -1,23 +1,24 @@
 #version 330
+#extension GL_ARB_separate_shader_objects : require
 
-#moj_import <mre:common.glsl>
+#include <mre:common.glsl>
 
-in vec2 FragCoord;
-in vec2 TexCoord;
-in vec4 FragColor;
+layout(location = 0) in vec2 FragCoord;
+layout(location = 1) in vec4 FragColor;
 
 uniform sampler2D Sampler0;
-layout(std140) uniform TextureUniforms {
+layout(std140) uniform MreUniforms {
    vec4 Radius;
    vec2 Size;
    float Smoothness;
+   vec4 UvRegion;
 };
 
-out vec4 OutColor;
+layout(location = 0) out vec4 OutColor;
 
 void main() {
     float alpha = ralpha(Size, FragCoord, Radius, Smoothness);
-    vec4 color = vec4(1.0, 1.0, 1.0, alpha) * texture(Sampler0, TexCoord) * FragColor;
+    vec4 color = vec4(1.0, 1.0, 1.0, alpha) * texture(Sampler0, UvRegion.xy + FragCoord * UvRegion.zw) * FragColor;
 
     if (color.a == 0.0) {
         discard;

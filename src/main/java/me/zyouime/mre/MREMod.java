@@ -1,18 +1,13 @@
 package me.zyouime.mre;
 
-import com.google.common.base.Supplier;
-import com.google.common.base.Suppliers;
-import me.zyouime.mre.msdf.MsdfFont;
-import net.fabricmc.api.ModInitializer;
+import me.zyouime.mre.utils.CRenderPipelines;
+import net.fabricmc.api.ClientModInitializer;
 
-public final class MREMod implements ModInitializer {
-
-	public static final String MOD_ID = "mre";
-
-    private static final Supplier<MsdfFont> BIKO_FONT = Suppliers.memoize(() -> MsdfFont.builder().atlas("biko").data("biko").build());
+public final class MREMod implements ClientModInitializer {
+    public static final String MOD_ID = "mre";
 
     @Override
-    public void onInitialize() {
+    public void onInitializeClient() {
+        CRenderPipelines.register();
     }
-
 }

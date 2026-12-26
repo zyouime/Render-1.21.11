@@ -4,13 +4,13 @@ import org.joml.Matrix4f;
 
 import me.zyouime.mre.msdf.FontData.BoundsData;
 import me.zyouime.mre.msdf.FontData.GlyphData;
-import net.minecraft.client.render.VertexConsumer;
+import com.mojang.blaze3d.vertex.VertexConsumer;
 
 public final class MsdfGlyph {
 
 	private final int code;
 	private final float minU, maxU, minV, maxV;
-	private final float advance, topPosition, width, height;
+	private final float advance, leftPosition, topPosition, width, height;
 	
 	public MsdfGlyph(GlyphData data, float atlasWidth, float atlasHeight) {
 		this.code = data.unicode();
@@ -30,24 +30,31 @@ public final class MsdfGlyph {
 		if (planeBounds != null) {
 			this.width = planeBounds.right() - planeBounds.left();
 			this.height = planeBounds.top() - planeBounds.bottom();
+			this.leftPosition = planeBounds.left();
 			this.topPosition = planeBounds.top();
 		} else {
-			this.width = this.height = this.topPosition = 0.0f;
+			this.width = this.height = this.leftPosition = this.topPosition = 0.0f;
 		}
 	}
 	
 	public float apply(Matrix4f matrix, VertexConsumer consumer, float size, float x, float y, float z, int color) {
+		if (!isVisible()) return advance * size;
+		x += this.leftPosition * size;
 		y -= this.topPosition * size;
 		float width = this.width * size;
 		float height = this.height * size;
-		consumer.vertex(matrix, x, y, z).texture(this.minU, this.minV).color(color);
-		consumer.vertex(matrix, x, y + height, z).texture(this.minU, this.maxV).color(color);
-		consumer.vertex(matrix, x + width, y + height, z).texture(this.maxU, this.maxV).color(color);
-		consumer.vertex(matrix, x + width, y, z).texture(this.maxU, this.minV).color(color);
+		consumer.addVertex(matrix, x, y, z).setUv(this.minU, this.minV).setColor(color);
+		consumer.addVertex(matrix, x, y + height, z).setUv(this.minU, this.maxV).setColor(color);
+		consumer.addVertex(matrix, x + width, y + height, z).setUv(this.maxU, this.maxV).setColor(color);
+		consumer.addVertex(matrix, x + width, y, z).setUv(this.maxU, this.minV).setColor(color);
 		
 		return this.advance * size;
 	}
 	
+	boolean isVisible() {
+		return width > 0 && height > 0;
+	}
+
 	public float getWidth(float size) {
 		return this.advance * size;
 	}
