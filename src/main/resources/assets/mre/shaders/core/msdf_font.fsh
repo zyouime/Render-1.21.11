@@ -1,35 +1,33 @@
 #version 330
 
-in vec2 TexCoord;
+in vec2 FragCoord;
 in vec4 FragColor;
 
 uniform sampler2D Sampler0;
-layout(std140) uniform TextUniforms {
+layout(std140) uniform MreUniforms {
    vec4 OutlineColor;
    float Range;
    float Thickness;
    float Smoothness;
    float OutlineThickness;
-   int Outline;
 };
 
-out vec4 OutColor;
+#moj_import <mre:output.glsl>
 
 float median(vec3 color) {
     return max(min(color.r, color.g), min(max(color.r, color.g), color.b));
 }
 
 void main() {
-    float dist = median(texture(Sampler0, TexCoord).rgb) - 0.5 + Thickness;
-    vec2 h = vec2(dFdx(TexCoord.x), dFdy(TexCoord.y)) * textureSize(Sampler0, 0);
-    float pixels = Range * inversesqrt(h.x * h.x + h.y * h.y);
+    float dist = median(texture(Sampler0, FragCoord).rgb) - 0.5 + Thickness;
+    vec2 h = fwidth(FragCoord) * textureSize(Sampler0, 0);
+    float pixels = Range * inversesqrt(max(dot(h, h), 1e-10));
     float alpha = smoothstep(-Smoothness, Smoothness, dist * pixels);
     vec4 color = vec4(FragColor.rgb, FragColor.a * alpha);
-    
-    if (Outline == 1) {
+
+    if (OutlineThickness > 0.0) {
         color = mix(OutlineColor, FragColor, alpha);
         color.a *= smoothstep(-Smoothness, Smoothness, (dist + OutlineThickness) * pixels);
     }
-    
-    OutColor = color;
+    mreOutput(color);
 }

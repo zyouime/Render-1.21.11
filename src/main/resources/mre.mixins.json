@@ -6,7 +6,7 @@
   "mixins": [
   ],
   "client": [
-    "AbstractTextureMixin"
+    "WorldRendererMixin", "GuiRendererMixin", "PostEffectPassMixin"
   ],
   "injectors": {
     "defaultRequire": 1

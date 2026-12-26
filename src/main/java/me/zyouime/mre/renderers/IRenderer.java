@@ -1,11 +1,18 @@
 package me.zyouime.mre.renderers;
 
-import com.mojang.blaze3d.systems.CommandEncoder;
+import me.zyouime.mre.utils.BufferRenderer;
+import net.minecraft.client.gui.DrawContext;
 import org.joml.Matrix4f;
 
 public interface IRenderer {
 
     Matrix4f DEFAULT_MATRIX = new Matrix4f();
+
+    /** Insert this element into the current vanilla GUI stratum, respecting the pose and scissor. */
+    default void render(DrawContext graphics, float x, float y) {
+        Matrix4f pose = new Matrix4f().translation(0, 0, -11000).mul(graphics.getMatrices());
+        BufferRenderer.gui(graphics, () -> render(pose, x, y));
+    }
 
     default void render(double x, double y) {
         this.render((float) x, (float) y);

@@ -5,14 +5,14 @@
 in vec2 FragCoord;
 in vec4 FragColor;
 
-layout(std140) uniform BorderUniforms {
+layout(std140) uniform MreUniforms {
    vec4 Radius;
    vec2 Size;
    vec2 Smoothness;
    float Thickness;
 };
 
-out vec4 OutColor;
+#moj_import <mre:output.glsl>
 
 void main() {
     vec2 center = Size * 0.5;
@@ -21,10 +21,5 @@ void main() {
         1.0 - Thickness - Smoothness.y, dist);
     alpha *= 1.0 - smoothstep(1.0 - Smoothness.y, 1.0, dist);
     vec4 color = vec4(FragColor.rgb, FragColor.a * alpha);
-
-    if (color.a == 0.0) {
-        discard;
-    }
-
-    OutColor = color;
+    mreOutput(color);
 }

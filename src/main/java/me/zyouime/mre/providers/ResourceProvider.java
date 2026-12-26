@@ -12,12 +12,10 @@ import com.google.gson.JsonParser;
 
 import me.zyouime.mre.MREMod;
 import net.minecraft.client.MinecraftClient;
-import net.minecraft.resource.ResourceManager;
 import net.minecraft.util.Identifier;
 
 public final class ResourceProvider {
 
-	private static final ResourceManager RESOURCE_MANAGER = MinecraftClient.getInstance().getResourceManager();
 	private static final Gson GSON = new Gson();
 	
 	public static Identifier getShaderIdentifier(String name) {
@@ -37,7 +35,7 @@ public final class ResourceProvider {
 	}
 	
 	public static String toString(Identifier identifier, String delimiter) {
-		try(InputStream inputStream = RESOURCE_MANAGER.open(identifier);
+		try(InputStream inputStream = MinecraftClient.getInstance().getResourceManager().open(identifier);
 				BufferedReader reader = new BufferedReader(new InputStreamReader(inputStream))) {
 			return reader.lines().collect(Collectors.joining(delimiter));
 		} catch (IOException ex) {

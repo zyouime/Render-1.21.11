@@ -5,21 +5,16 @@
 in vec2 FragCoord;
 in vec4 FragColor;
 
-layout(std140) uniform RectangleUniforms {
+layout(std140) uniform MreUniforms {
    vec4 Radius;
    vec2 Size;
    float Smoothness;
 };
 
-out vec4 OutColor;
+#moj_import <mre:output.glsl>
 
 void main() {
     float alpha = ralpha(Size, FragCoord, Radius, Smoothness);
     vec4 color = vec4(FragColor.rgb, FragColor.a * alpha);
-
-    if (color.a == 0.0) {
-        discard;
-    }
-
-    OutColor = color;
+    mreOutput(color);
 }
