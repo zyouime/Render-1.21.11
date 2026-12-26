@@ -13,7 +13,7 @@ layout(std140) uniform MreUniforms {
    float Thickness;
 };
 
-layout(location = 0) out vec4 OutColor;
+#include <mre:output.glsl>
 
 void main() {
     vec2 center = Size * 0.5;
@@ -22,10 +22,5 @@ void main() {
         1.0 - Thickness - Smoothness.y, dist);
     alpha *= 1.0 - smoothstep(1.0 - Smoothness.y, 1.0, dist);
     vec4 color = vec4(FragColor.rgb, FragColor.a * alpha);
-
-    if (color.a == 0.0) {
-        discard;
-    }
-
-    OutColor = color;
+    mreOutput(color);
 }

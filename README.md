@@ -6,7 +6,7 @@ Client-side rendering of rounded rectangles, borders, textures, MSDF fonts and i
 
 Use JDK 25, Fabric Loader 0.20.1 and Fabric API 0.170.0+26.3. Run `./gradlew build` (`gradlew.bat build` on Windows). The mod JAR is in `build/libs`. The test mod is excluded from the release.
 
-`./gradlew runSmoke` launches a separate Vulkan client, tests GUI layering and clipping, creates a flat world under `build/smoke/saves` and checks occlusion against entities. The client exits automatically. Inspect `build/smoke/mre-vulkan.png` and `build/smoke/mre-world.png` for the captured frames.
+`./gradlew runSmoke` launches a separate Vulkan client, tests GUI layering and clipping, creates a flat world under `build/smoke/saves` and checks occlusion against entities. It also renders panels in front of and behind water and stained glass, reverses submission order, and exercises the classic fallback. See `build/smoke/mre-oit-0.png` through `mre-oit-3.png`. The client exits automatically. Inspect `build/smoke/mre-vulkan.png` and `build/smoke/mre-world.png` for the captured frames.
 
 ## World rendering
 
@@ -47,7 +47,23 @@ Use `net.fabricmc.fabric.api.client.rendering.v1.level.LevelRenderEvents` and `m
 | `TEST` | Tests scene depth without writing it. Useful for translucent elements. |
 | `IGNORE` | Draws without depth testing or writing. Later draws can still cover the object. |
 
-MRE submits each group in call order. In the main terrain pass it uses the existing color and depth attachments. Blur closes the pass to copy the color attachment, then resumes with both attachments loaded. Translucent objects use alpha blending and should be submitted back to front. They do not participate in the multi-target OIT accumulation passes.
+MRE submits each group in call order. In the main terrain pass it uses the existing color and depth attachments. Blur closes the pass to copy the color attachment, then resumes with both attachments loaded. Use this immediate path for a specific draw order. For alpha blending in this mode, submit back to front.
+
+### Order-independent transparency
+
+Submit translucent content during `AFTER_OPAQUE_TERRAIN` or `AFTER_SOLID_FEATURES`. The callback runs once per submission. Minecraft composites these objects later with water, stained glass and other geometry participating in the same transparency passes.
+
+```java
+LevelRenderEvents.AFTER_SOLID_FEATURES.register(context ->
+    MreRender.translucent(world -> {
+        var pose = world.billboard(new Vec3(10.5, 65, 20.5), 0.015f);
+        Builder.rectangle().size(new SizeState(100, 28))
+            .color(new QuadColorState(0x8033ccff))
+            .build().render(pose, -50, -14);
+    }));
+```
+
+With Improved Transparency enabled, all builders use Minecraft's native depth bounds, wavelet and color accumulation stages. Opaque scene depth still occludes the result. This is an approximation and shares the game's precision limits. Blur samples a snapshot taken before transparency. With Improved Transparency disabled, MRE sorts its draws by average view depth and blends before vanilla transparency. This fallback cannot interleave intersecting surfaces with water. Submitting after transparency has started or nesting groups throws an exception.
 
 Use `MreRender.screen(() -> ...)` for GUI coordinates at a world draw boundary. Use these immediate methods on the render thread at the stages above or between passes. Extraction callbacks only collect data for a later draw.
 

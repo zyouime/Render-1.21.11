@@ -16,6 +16,9 @@ import net.minecraft.client.Screenshot;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.item.DyeColor;
+import net.minecraft.core.BlockPos;
 import net.minecraft.world.phys.Vec3;
 import net.minecraft.world.level.LevelSettings;
 import net.minecraft.world.level.WorldDataConfiguration;
@@ -38,6 +41,10 @@ public final class VulkanSmokeTest implements ClientModInitializer {
     private boolean stopping;
     private int worldTicks;
     private boolean worldCaptured;
+    private int phase;
+    private int phaseFrames;
+    private boolean pending;
+    private final int[][] samples = new int[4][3];
 
     @Override
     public void onInitializeClient() {
@@ -81,6 +88,7 @@ public final class VulkanSmokeTest implements ClientModInitializer {
             }
             if (createWorld) {
                 createWorld = false;
+                client.options.improvedTransparency().set(true);
                 client.createWorldOpenFlows().createFreshLevel("MRE-test-" + System.currentTimeMillis(),
                         new LevelSettings("MRE", GameType.CREATIVE, LevelSettings.DifficultySettings.DEFAULT,
                                 true, WorldDataConfiguration.DEFAULT),
@@ -103,6 +111,27 @@ public final class VulkanSmokeTest implements ClientModInitializer {
                     }
                 });
             }
+            if (phase == 1) {
+                phase = 2;
+                var server = client.getSingleplayerServer();
+                var origin = client.player.blockPosition();
+                server.execute(() -> {
+                    var level = server.overworld();
+                    for (int y = 0; y <= 5; y++) {
+                        for (int x = -1; x <= 5; x++) {
+                            BlockPos pos = origin.offset(x, y, 5);
+                            if (x <= 1) {
+                                level.setBlockAndUpdate(pos, Blocks.STAINED_GLASS.pick(DyeColor.RED).defaultBlockState());
+                            } else {
+                                level.setBlockAndUpdate(pos.north(), Blocks.BARRIER.defaultBlockState());
+                                level.setBlockAndUpdate(pos.south(), Blocks.BARRIER.defaultBlockState());
+                                level.setBlockAndUpdate(pos, (y == 0 || x == 5 ? Blocks.BARRIER : Blocks.WATER).defaultBlockState());
+                            }
+                        }
+                    }
+                });
+            }
+            if (phase == 5) client.options.improvedTransparency().set(false);
             if (frames < 10 || captured) return;
             captured = true;
             var info = RenderSystem.getDevice().getDeviceInfo();
@@ -130,6 +159,11 @@ public final class VulkanSmokeTest implements ClientModInitializer {
 
     private void worldTest() {
         LevelRenderEvents.AFTER_OPAQUE_TERRAIN.register(context -> MreRender.world(MreRender.Depth.WRITE, world -> {
+            if (phase >= 2) {
+                Builder.rectangle().size(new SizeState(680, 180)).color(new QuadColorState(0xffe0e0e0))
+                        .build().render(plane(world, 9), -340, -175);
+                return;
+            }
             Matrix4f pose = plane(world, 3);
             Builder.rectangle().size(new SizeState(260, 76)).radius(new QuadRadiusState(12))
                     .color(new QuadColorState(0xff102039)).build().render(pose, -130, -115);
@@ -141,13 +175,21 @@ public final class VulkanSmokeTest implements ClientModInitializer {
                     .color(new QuadColorState(0xffffaf38)).build().render(plane(world, 4.5f), -220, 68);
         }));
         LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> MreRender.world(MreRender.Depth.TEST, world -> {
+            if (phase >= 2) return;
             // The far red quad should only be visible beyond the right edge of the nearer panel.
             Builder.rectangle().size(new SizeState(155, 18)).color(new QuadColorState(0xffff3355))
                     .build().render(plane(world, 5), 12, -65);
             Builder.rectangle().size(new SizeState(155, 6)).color(new QuadColorState(0xff49e4cb))
                     .build().render(plane(world, 2), -110, -62);
         }));
+        LevelRenderEvents.AFTER_SOLID_FEATURES.register(context -> {
+            if (phase >= 2) MreRender.translucent(this::transparentScene);
+        });
         LevelRenderEvents.END_MAIN.register(context -> {
+            if (phase >= 2) {
+                checkTransparency();
+                return;
+            }
             var client = Minecraft.getInstance();
             if (worldTicks < 55 || worldCaptured) return;
             worldCaptured = true;
@@ -176,9 +218,80 @@ public final class VulkanSmokeTest implements ClientModInitializer {
                 } catch (IOException e) {
                     throw new UncheckedIOException(e);
                 }
-                stopping = true;
+                phase = 1;
             });
         });
+    }
+
+    private void transparentScene(MreRender.World world) {
+        float near = phase == 4 ? 6.5f : 2;
+        float far = phase == 4 ? 7.5f : 3;
+        for (int i = 0; i < 2; i++) {
+            boolean first = (i == 0) != (phase == 3);
+            Builder.rectangle().size(new SizeState(620, 84)).radius(new QuadRadiusState(10))
+                    .color(new QuadColorState(first ? 0x9920e6a0 : 0x880030ff)).build()
+                    .render(plane(world, first ? near : far), -310, -118);
+        }
+        var matrix = plane(world, 1.8f);
+        Builder.border().size(new SizeState(620, 84)).thickness(3).radius(new QuadRadiusState(10))
+                .color(new QuadColorState(0x99ffffff)).build().render(matrix, -310, -118);
+        Builder.blur().size(new SizeState(80, 32)).blurRadius(8).color(new QuadColorState(0x99ffffff))
+                .build().render(matrix, -100, -25);
+        Builder.text().font(font).text("OIT").size(20).color(0xbfffffff).build().render(matrix, -16, -155);
+        var logo = Minecraft.getInstance().getTextureManager().getTexture(Identifier.fromNamespaceAndPath("mre", "logo.png"));
+        Builder.texture().texture(0, 0, 1, 1, logo).size(new SizeState(32, 32))
+                .color(new QuadColorState(0xccffffff)).build().render(matrix, 35, -165);
+    }
+
+    private void checkTransparency() {
+        if (pending || ++phaseFrames < (phase == 2 ? 80 : 8)) return;
+        var client = Minecraft.getInstance();
+        if (phase == 5 && client.gameRenderer.useImprovedTransparency()) return;
+        if (phase < 5 && !client.gameRenderer.useImprovedTransparency()) throw new AssertionError("OIT is disabled");
+        int index = phase - 2;
+        pending = true;
+        Screenshot.takeScreenshot(client.gameRenderer.mainRenderTarget(), image -> {
+            try (image) {
+                image.writeToFile(Path.of("mre-oit-" + index + ".png"));
+                for (int i = 0; i < 3; i++) {
+                    samples[index][i] = image.getPixel(image.getWidth() / 2 + (i - 1) * image.getHeight() * 2 / 5,
+                            image.getHeight() * 37 / 100) & 0xffffff;
+                }
+                System.out.printf("MRE transparency %d: %06x %06x %06x%n", index,
+                        samples[index][0], samples[index][1], samples[index][2]);
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            if (index == 3) {
+                verifyTransparency();
+                stopping = true;
+            } else {
+                phase++;
+                phaseFrames = 0;
+                pending = false;
+            }
+        });
+    }
+
+    private void verifyTransparency() {
+        for (int i = 0; i < 3; i++) {
+            if (difference(samples[0][i], samples[1][i]) > (i == 0 ? 12 : 3))
+                throw new AssertionError("OIT changed with draw order in column " + i);
+            int change = difference(samples[0][i], samples[2][i]);
+            if (i < 2 ? change < 12 : change > 4)
+                throw new AssertionError("Unexpected depth response in column " + i + ": " + change);
+        }
+        for (int i : new int[]{0, 3}) {
+            if ((samples[i][2] >> 8 & 255) < 100 || (samples[i][2] & 255) < 90 || (samples[i][2] >> 16) > 110)
+                throw new AssertionError("Missing blended layers in frame " + i);
+        }
+    }
+
+    private static int difference(int a, int b) {
+        int result = 0;
+        for (int shift = 0; shift < 24; shift += 8)
+            result = Math.max(result, Math.abs((a >> shift & 255) - (b >> shift & 255)));
+        return result;
     }
 
     private static void verify(NativeImage image, int scale) {

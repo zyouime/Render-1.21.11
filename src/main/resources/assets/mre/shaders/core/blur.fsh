@@ -14,9 +14,13 @@ layout(std140) uniform MreUniforms {
     float BlurRadius;
 };
 
-layout(location = 0) out vec4 OutColor;
+#include <mre:output.glsl>
 
 void main() {
+    float alpha = ralpha(Size, FragCoord, Radius, Smoothness) * FragColor.a;
+#ifdef OIT_ALPHA_ONLY
+    mreOutput(vec4(0.0, 0.0, 0.0, alpha));
+#else
     vec2 texel = 1.0 / vec2(textureSize(Sampler0, 0));
     vec2 uv = gl_FragCoord.xy * texel;
     vec3 average = texture(Sampler0, uv).rgb;
@@ -28,6 +32,6 @@ void main() {
         }
     }
 
-    OutColor = vec4(average / 81.0, ralpha(Size, FragCoord, Radius, Smoothness)) * FragColor;
-    if (OutColor.a <= 0.0) discard;
+    mreOutput(vec4(average / 81.0 * FragColor.rgb, alpha));
+#endif
 }

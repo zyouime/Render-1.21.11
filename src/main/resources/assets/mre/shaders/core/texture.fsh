@@ -14,15 +14,10 @@ layout(std140) uniform MreUniforms {
    vec4 UvRegion;
 };
 
-layout(location = 0) out vec4 OutColor;
+#include <mre:output.glsl>
 
 void main() {
     float alpha = ralpha(Size, FragCoord, Radius, Smoothness);
     vec4 color = vec4(1.0, 1.0, 1.0, alpha) * texture(Sampler0, UvRegion.xy + FragCoord * UvRegion.zw) * FragColor;
-
-    if (color.a == 0.0) {
-        discard;
-    }
-
-    OutColor = color;
+    mreOutput(color);
 }

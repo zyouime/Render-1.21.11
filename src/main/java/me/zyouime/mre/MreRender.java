@@ -13,7 +13,7 @@ import org.joml.Vector3f;
 
 import java.util.function.Consumer;
 
-/** Immediate rendering at a draw-stage boundary, separate from queued GUI extraction. */
+/** World rendering and explicit RenderPearl pass integration. */
 public final class MreRender {
     public enum Depth { WRITE, TEST, IGNORE }
 
@@ -26,11 +26,23 @@ public final class MreRender {
 
     /** Draw in view space using Minecraft's current world projection, including camera bobbing. */
     public static void world(Depth depth, Consumer<World> draw) {
+        World world = currentWorld();
+        BufferRenderer.immediate(RenderSystem.getProjectionMatrixBuffer(), depth, () -> draw.accept(world));
+    }
+
+    /**
+     * Collect once during the solid part of the main world pass, for example in
+     * LevelRenderEvents.AFTER_SOLID_FEATURES. Minecraft composites the group with
+     * translucent terrain and entities. Classic graphics use sorted alpha blending.
+     */
+    public static void translucent(Consumer<World> draw) {
+        BufferRenderer.translucent(() -> draw.accept(currentWorld()));
+    }
+
+    private static World currentWorld() {
         var level = Minecraft.getInstance().gameRenderer.gameRenderState().levelRenderState;
         var camera = level.cameraRenderState;
-        var world = new World(camera.pos, camera.viewRotationMatrix, level.worldPartialTicks);
-        BufferRenderer.immediate(RenderSystem.getProjectionMatrixBuffer(), depth,
-                () -> draw.accept(world));
+        return new World(camera.pos, camera.viewRotationMatrix, level.worldPartialTicks);
     }
 
     /**

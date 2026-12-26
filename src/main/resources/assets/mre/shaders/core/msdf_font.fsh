@@ -13,7 +13,7 @@ layout(std140) uniform MreUniforms {
    float OutlineThickness;
 };
 
-layout(location = 0) out vec4 OutColor;
+#include <mre:output.glsl>
 
 float median(vec3 color) {
     return max(min(color.r, color.g), min(max(color.r, color.g), color.b));
@@ -30,7 +30,5 @@ void main() {
         color = mix(OutlineColor, FragColor, alpha);
         color.a *= smoothstep(-Smoothness, Smoothness, (dist + OutlineThickness) * pixels);
     }
-
-    if (color.a <= 0.0) discard;
-    OutColor = color;
+    mreOutput(color);
 }

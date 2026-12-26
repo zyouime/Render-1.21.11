@@ -26,11 +26,13 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.navigation.ScreenRectangle;
 import net.minecraft.client.renderer.Projection;
+import net.minecraft.client.renderer.oit.OitStage;
 import net.minecraft.client.renderer.texture.AbstractTexture;
 import org.joml.Matrix4f;
 import org.lwjgl.system.MemoryStack;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalDouble;
@@ -41,6 +43,10 @@ import static me.zyouime.mre.utils.CRenderPipelines.*;
 public final class BufferRenderer {
     private static final BufferRenderer GUI = new BufferRenderer();
     private static final BufferRenderer IMMEDIATE = new BufferRenderer();
+    private static final BufferRenderer TRANSLUCENT = new BufferRenderer();
+    private static final List<PreparedDraw> OIT_DRAWS = new ArrayList<>();
+    private static Indices oitIndices;
+    private static boolean collecting;
     private static BufferRenderer active = GUI;
     private static GuiGraphicsExtractor extractor;
     private final List<Draw> draws = new ArrayList<>();
@@ -51,7 +57,100 @@ public final class BufferRenderer {
     private BufferRenderer() {}
 
     private record Draw(RenderPipeline pipeline, MeshData mesh, AbstractTexture texture,
-                        Consumer<Std140Builder> parameters) {}
+                        Consumer<Std140Builder> parameters) {
+        float viewZ() {
+            // Every MRE vertex format starts with float3 position. View-space forward is -Z.
+            var data = mesh.vertexBuffer();
+            int stride = pipeline.getVertexFormatBinding(0).getVertexSize();
+            float z = 0;
+            for (int i = 0; i < mesh.drawState().vertexCount(); i++) z += data.getFloat(i * stride + 8);
+            return z / mesh.drawState().vertexCount();
+        }
+
+        PreparedDraw upload(TransientMemory memory, int alignment) {
+            return new PreparedDraw(pipeline, texture, mesh.drawState().indexCount(),
+                    memory.uploadStaging(mesh.vertexBuffer(), 4, GpuBuffer.USAGE_VERTEX),
+                    uniform(memory, alignment, parameters));
+        }
+    }
+
+    private record PreparedDraw(RenderPipeline pipeline, AbstractTexture texture, int count,
+                                GpuBufferSlice vertices, GpuBufferSlice parameters) {
+        void execute(RenderPass pass, RenderPipeline variant, GpuBufferSlice projection,
+                     Indices indices, GpuTextureView snapshot) {
+            pass.setPipeline(RenderSystem.getCompiledPipeline(variant));
+            pass.setUniform("Projection", projection);
+            pass.setUniform(UNIFORMS, parameters);
+            if (pipeline == BLUR_PIPLINE) {
+                bindBackground(pass, snapshot);
+            } else if (texture != null) {
+                var sampler = pipeline == MSDF_FONT_PIPLINE
+                        ? RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)
+                        : texture.getSampler();
+                pass.setUniform("Sampler0", texture.getTextureView(), sampler);
+            }
+            pass.setVertexBuffer(0, vertices);
+            pass.setIndexBuffer(indices.buffer, indices.type);
+            pass.drawIndexed(count, 1, indices.first, 0, 0);
+        }
+    }
+
+    public static void beginWorld() {
+        collecting = true;
+    }
+
+    public static void translucent(Runnable draw) {
+        RenderSystem.assertOnRenderThread();
+        if (!collecting) throw new IllegalStateException("Submit translucent geometry before world transparency, e.g. AFTER_SOLID_FEATURES");
+        if (extractor != null || active != GUI) throw new IllegalStateException("Nested MRE render stages");
+        active = TRANSLUCENT;
+        try {
+            draw.run();
+        } finally {
+            active = GUI;
+        }
+    }
+
+    public static void prepareOit() {
+        collecting = false;
+        if (TRANSLUCENT.draws.isEmpty()) return;
+        var device = RenderSystem.getDevice();
+        var encoder = device.createCommandEncoder();
+        var memory = encoder.transientMemory();
+        int alignment = device.getDeviceInfo().limits().minUniformOffsetAlignment();
+        boolean blur = false;
+        int maxCount = 0;
+        for (Draw draw : TRANSLUCENT.draws) {
+            PreparedDraw prepared = draw.upload(memory, alignment);
+            OIT_DRAWS.add(prepared);
+            maxCount = Math.max(maxCount, prepared.count);
+            blur |= draw.pipeline == BLUR_PIPLINE;
+        }
+        oitIndices = indices(memory, maxCount, false);
+        if (blur) copyBackground(encoder, Minecraft.getInstance().gameRenderer.mainRenderTarget());
+    }
+
+    public static void drawOit(OitStage stage, RenderPass pass) {
+        // Vanilla has bound the depth bounds and wavelet coefficients for this exact pass.
+        for (PreparedDraw draw : OIT_DRAWS) {
+            draw.execute(pass, forStage(draw.pipeline, stage), RenderSystem.getProjectionMatrixBuffer(),
+                    oitIndices, backgroundView);
+        }
+    }
+
+    public static void drawClassic() {
+        collecting = false;
+        if (TRANSLUCENT.draws.isEmpty()) return;
+        TRANSLUCENT.draws.sort(Comparator.comparingDouble(Draw::viewZ));
+        TRANSLUCENT.render(RenderSystem.getProjectionMatrixBuffer(), Depth.TEST, MainPass.current(), null);
+    }
+
+    public static void endWorld() {
+        collecting = false;
+        OIT_DRAWS.clear();
+        oitIndices = null;
+        TRANSLUCENT.clearDraws();
+    }
 
     public static Consumer<VertexConsumer> quad(Matrix4f matrix, float x, float y, float z,
                                                 SizeState size, QuadColorState color) {
@@ -169,21 +268,8 @@ public final class BufferRenderer {
                 }
 
                 // Staging allocations are host-visible. No transfer commands inside vanilla's active pass.
-                var buffer = memory.uploadStaging(draw.mesh.vertexBuffer(), 4, GpuBuffer.USAGE_VERTEX);
-                pass.setPipeline(RenderSystem.getCompiledPipeline(withDepth(draw.pipeline, depth)));
-                pass.setUniform("Projection", projection);
-                pass.setUniform(UNIFORMS, uniform(memory, alignment, draw.parameters));
-                if (draw.pipeline == BLUR_PIPLINE) {
-                    bindBackground(pass, snapshot);
-                } else if (draw.texture != null) {
-                    var sampler = draw.pipeline == MSDF_FONT_PIPLINE
-                            ? RenderSystem.getSamplerCache().getClampToEdge(FilterMode.LINEAR)
-                            : draw.texture.getSampler();
-                    pass.setUniform("Sampler0", draw.texture.getTextureView(), sampler);
-                }
-                pass.setVertexBuffer(0, buffer);
-                pass.setIndexBuffer(indices.buffer, indices.type);
-                pass.drawIndexed(draw.mesh.drawState().indexCount(), 1, indices.first, 0, 0);
+                draw.upload(memory, alignment).execute(pass, withDepth(draw.pipeline, depth),
+                        projection, indices, snapshot);
             }
         } finally {
             if (borrowed != null) RenderSystem.bindDefaultUniforms(borrowed);
@@ -256,6 +342,7 @@ public final class BufferRenderer {
     public static void close() {
         GUI.release();
         IMMEDIATE.release();
+        TRANSLUCENT.release();
         releaseBackground();
     }
 }
